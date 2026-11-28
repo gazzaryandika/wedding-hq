@@ -11,3 +11,4 @@ scripts/**/data/
 
 # Local tooling
 .claude/
+!.env.supabase.example

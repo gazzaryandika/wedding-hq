@@ -41,6 +41,25 @@ npm run dev        # http://localhost:5173
 
 Without Supabase settings the app runs in local mode: it reads the snapshot, keeps edits in the browser, and the login asks who you are.
 
+## Backend (Supabase)
+
+One-time setup for a new project. Secrets live in `.env.supabase`, which is git-ignored and never read by the dev server.
+
+1. Create a free Supabase project (region Southeast Asia, Singapore). Under Authentication, turn off "Allow new users to sign up".
+2. `cp .env.supabase.example .env.supabase` and fill in the four values it lists.
+3. Run, in this order:
+
+```bash
+npm run db:check    # dry run: schema + import into an in-memory Postgres, no live database touched
+npm run db:setup    # applies supabase/migrations/ to the live project (safe to re-run)
+npm run db:users    # creates the two logins; asks for each password without showing it
+npm run db:import   # loads the local snapshot into the live project (safe to re-run)
+```
+
+4. Set the repository variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (Settings, Secrets and variables, Actions, Variables) and re-run the deploy workflow.
+
+New schema changes go in a new file in `supabase/migrations/`, then `npm run db:check` and `npm run db:setup`.
+
 ## Privacy model
 
 - The repository holds code only. `scripts/**/data/`, `.env*` and every snapshot are git-ignored.

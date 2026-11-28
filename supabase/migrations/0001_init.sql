@@ -97,7 +97,10 @@ begin
     diff := rec;
   end if;
   insert into activity_log (actor, action, entity_type, entity_id, entity_label, changes)
-  values (auth.uid(), act, tg_table_name, (rec ->> 'id')::uuid, label, diff);
+  -- settings is a single row with id 1, not a uuid: log it under a fixed placeholder id.
+  values (auth.uid(), act, tg_table_name,
+          case when tg_table_name = 'settings' then '00000000-0000-0000-0000-000000000000'::uuid else (rec ->> 'id')::uuid end,
+          label, diff);
   return coalesce(new, old);
 end $$;
 

@@ -8,7 +8,11 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
-    "snapshot": "python3 -I scripts/import-sheets/build_snapshot.py"
+    "snapshot": "python3 -I scripts/import-sheets/build_snapshot.py",
+    "db:setup": "node scripts/supabase/setup.mjs",
+    "db:users": "node scripts/supabase/users.mjs",
+    "db:import": "node scripts/supabase/import.mjs",
+    "db:check": "node scripts/supabase/check.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
@@ -17,11 +21,13 @@
     "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "pg": "^8.23.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.0"
