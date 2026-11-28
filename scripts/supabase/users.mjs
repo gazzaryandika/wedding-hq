@@ -7,7 +7,9 @@ import { LOGIN_EMAIL, loadEnv, need } from './lib.mjs'
 loadEnv()
 need('VITE_SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY')
 const base = process.env.VITE_SUPABASE_URL.replace(/\/$/, '')
-const headers = { apikey: process.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json' }
+const key = process.env.SUPABASE_SERVICE_ROLE_KEY
+// New-style secret keys (sb_secret_...) are not JWTs: they go in apikey only. Legacy service_role JWTs go in both.
+const headers = { apikey: key, ...(key.startsWith('sb_') ? {} : { Authorization: `Bearer ${key}` }), 'Content-Type': 'application/json' }
 
 function askHidden(question) {
   return new Promise((resolve) => {
