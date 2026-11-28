@@ -16,6 +16,11 @@ export function loadEnv() {
     const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/)
     if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '')
   }
+  // The pooler URI from Supabase has a [YOUR-PASSWORD] placeholder; fill it from DB_PASSWORD.
+  const url = process.env.SUPABASE_DB_URL
+  if (url && url.includes('[YOUR-PASSWORD]') && process.env.DB_PASSWORD) {
+    process.env.SUPABASE_DB_URL = url.replace('[YOUR-PASSWORD]', encodeURIComponent(process.env.DB_PASSWORD))
+  }
 }
 
 export function need(...keys) {
