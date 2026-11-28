@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+# Personal data never goes into the repo (PRD 01 §6)
+scripts/**/data/
+*.snapshot.json
+.DS_Store
+*.tsbuildinfo
+
+# Local tooling
+.claude/

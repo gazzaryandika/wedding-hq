@@ -1,0 +1,134 @@
+@import "tailwindcss";
+
+/*
+ * Tokens follow the dataviz reference palette (light and dark are both
+ * selected, not flipped). Person colours were run through the palette
+ * validator: blue / magenta / violet pass in both modes. Magenta sits under
+ * 3:1 on the light surface, so a person colour never appears without the
+ * person's name next to it (the relief rule).
+ */
+:root {
+  color-scheme: light;
+  --page: #f9f9f7;
+  --surface-1: #fcfcfb;
+  --surface-2: #f3f2ee;
+  --ink-1: #0b0b0b;
+  --ink-2: #52514e;
+  --ink-3: #898781;
+  --hairline: #e1e0d9;
+  --baseline: #c3c2b7;
+  --ring: rgba(11, 11, 11, 0.1);
+
+  --accent: #2a78d6;          /* sequential blue 450 */
+  --accent-track: color-mix(in srgb, var(--accent) 20%, var(--surface-1)); /* lighter step of the fill's own ramp */
+  --accent-ink: #1c5cab;
+  --accent-wash: rgba(42, 120, 214, 0.08);
+
+  --ord-1: #1c5cab;           /* ordinal ramp, blue 550 / 400 / 250 */
+  --ord-2: #3987e5;
+  --ord-3: #86b6ef;
+
+  --gazza: #2a78d6;
+  --puteri: #e87ba4;
+  --berdua: #6250d6;
+  --lainnya: #898781;
+
+  --good: #0ca30c;
+  --good-ink: #006300;
+  --warning: #fab219;
+  --warning-ink: #8a5a00;
+  --serious: #ec835a;
+  --critical: #d03b3b;
+  --critical-ink: #b42828;
+  --critical-wash: rgba(208, 59, 59, 0.07);
+  --warning-wash: rgba(250, 178, 25, 0.12);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --page: #0d0d0d;
+    --surface-1: #1a1a19;
+    --surface-2: #232321;
+    --ink-1: #f0efec;
+    --ink-2: #c3c2b7;
+    --ink-3: #898781;
+    --hairline: #2c2c2a;
+    --baseline: #383835;
+    --ring: rgba(255, 255, 255, 0.1);
+    --accent: #3987e5;
+    --accent-ink: #86b6ef;
+    --accent-wash: rgba(57, 135, 229, 0.14);
+    --ord-1: #6da7ec;
+    --ord-2: #3987e5;
+    --ord-3: #184f95;
+    --gazza: #3987e5;
+    --puteri: #d55181;
+    --berdua: #9085e9;
+    --good-ink: #0ca30c;
+    --warning-ink: #fab219;
+    --critical-ink: #e66767;
+    --critical-wash: rgba(208, 59, 59, 0.16);
+    --warning-wash: rgba(250, 178, 25, 0.12);
+  }
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-surface: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink-1);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-hairline: var(--hairline);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-wash: var(--accent-wash);
+  --color-good: var(--good);
+  --color-good-ink: var(--good-ink);
+  --color-warning: var(--warning);
+  --color-warning-ink: var(--warning-ink);
+  --color-critical: var(--critical);
+  --color-critical-ink: var(--critical-ink);
+  --color-critical-wash: var(--critical-wash);
+  --color-warning-wash: var(--warning-wash);
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink-1);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* In the components layer so utilities (a highlight ring) can override the card's hairline. */
+@layer components {
+  .card {
+    background: var(--surface-1);
+    border-radius: 16px;
+    box-shadow: 0 0 0 1px var(--ring);
+  }
+}
+
+.tnum { font-variant-numeric: tabular-nums; }
+
+/* Focus is always visible, for keyboard users on the laptop. */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+/* For an input whose wrapper draws the ring instead (focus-within), e.g. the Rp money field. */
+.ring-on-parent:focus-visible { outline: none; }
+
+/* Respect reduced motion. */
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+
+.safe-bottom { padding-bottom: max(env(safe-area-inset-bottom), 8px); }
+
+/* A bottom sheet fills the lower screen on a phone, so toasts move to the top while one is open. */
+@media (max-width: 1023px) {
+  body[data-sheets] .hq-toasts { top: calc(env(safe-area-inset-top) + 12px); bottom: auto; }
+}
