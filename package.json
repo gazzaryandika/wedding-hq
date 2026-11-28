@@ -12,7 +12,8 @@
     "db:setup": "node scripts/supabase/setup.mjs",
     "db:users": "node scripts/supabase/users.mjs",
     "db:import": "node scripts/supabase/import.mjs",
-    "db:check": "node scripts/supabase/check.mjs"
+    "db:check": "node scripts/supabase/check.mjs",
+    "db:connect": "node scripts/supabase/connect.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
