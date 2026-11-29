@@ -54,35 +54,54 @@ async function choosePassword(name) {
   }
 }
 
-/**
- * Creates or resets the two logins straight in the database (no secret API key needed),
- * then proves each one by signing in through the public auth endpoint.
- */
-export async function createLogins(client, url, publishableKey) {
+/** Columns GoTrue reads as strings and fails on when NULL; set to '' on insert. */
+async function blankColumns(client) {
   const cols = new Set((await client.query(`select column_name from information_schema.columns where table_schema = 'auth' and table_name = 'users'`)).rows.map((r) => r.column_name))
-  // GoTrue reads these as strings and fails on NULL, so they are set to ''.
-  const blank = ['confirmation_token', 'recovery_token', 'email_change_token_new', 'email_change', 'email_change_token_current', 'phone_change', 'phone_change_token', 'reauthentication_token'].filter((c) => cols.has(c))
+  return ['confirmation_token', 'recovery_token', 'email_change_token_new', 'email_change', 'email_change_token_current', 'phone_change', 'phone_change_token', 'reauthentication_token'].filter((c) => cols.has(c))
+}
 
+/**
+ * Saves one login in auth.users plus its email identity, in one transaction. Updates the password
+ * when the login exists, and repairs a login left without an identity by an earlier failed run.
+ */
+export async function saveLogin(client, email, pw, blank) {
+  const found = (await client.query('select id from auth.users where email = $1::text', [email])).rows[0]
+  const id = found?.id ?? (await client.query('select gen_random_uuid() as id')).rows[0].id
+  await client.query('begin')
+  try {
+    if (found) {
+      await client.query(`update auth.users set encrypted_password = extensions.crypt($2::text, extensions.gen_salt('bf')), email_confirmed_at = coalesce(email_confirmed_at, now()), updated_at = now()${blank.map((c) => `, ${c} = coalesce(${c}, '')`).join('')} where id = $1::uuid`, [id, pw])
+    } else {
+      await client.query(
+        `insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at${blank.map((c) => `, ${c}`).join('')})
+         values ('00000000-0000-0000-0000-000000000000', $1::uuid, 'authenticated', 'authenticated', $2::text, extensions.crypt($3::text, extensions.gen_salt('bf')), now(),
+                 '{"provider":"email","providers":["email"]}', '{}', now(), now()${blank.map(() => `, ''`).join('')})`, [id, email, pw])
+    }
+    await client.query(
+      `insert into auth.identities (id, user_id, provider_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+       select gen_random_uuid(), $1::uuid, $2::text, jsonb_build_object('sub', $2::text, 'email', $3::text, 'email_verified', true), 'email', now(), now(), now()
+       where not exists (select 1 from auth.identities where user_id = $1::uuid and provider = 'email')`, [id, String(id), email])
+    await client.query('commit')
+  } catch (e) {
+    await client.query('rollback').catch(() => {})
+    throw e
+  }
+  return { id, existed: !!found }
+}
+
+/** Asks for both passwords, saves the logins, and proves each by signing in through the public auth endpoint. */
+export async function createLogins(client, url, publishableKey) {
+  const blank = await blankColumns(client)
   for (const [person, email] of Object.entries(LOGIN_EMAIL)) {
     const name = person === 'gazza' ? 'Gazza' : 'Puteri'
     const pw = await choosePassword(name)
-    const found = (await client.query('select id from auth.users where email = $1', [email])).rows[0]
-    if (found) {
-      await client.query(`update auth.users set encrypted_password = extensions.crypt($2, extensions.gen_salt('bf')), email_confirmed_at = coalesce(email_confirmed_at, now()), updated_at = now() where id = $1`, [found.id, pw])
-    } else {
-      const id = (await client.query('select gen_random_uuid() as id')).rows[0].id
-      await client.query(
-        `insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at${blank.map((c) => `, ${c}`).join('')})
-         values ('00000000-0000-0000-0000-000000000000', $1, 'authenticated', 'authenticated', $2, extensions.crypt($3, extensions.gen_salt('bf')), now(),
-                 '{"provider":"email","providers":["email"]}', '{}', now(), now()${blank.map(() => `, ''`).join('')})`, [id, email, pw])
-      await client.query(
-        `insert into auth.identities (id, user_id, provider_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
-         values (gen_random_uuid(), $1, $1::text, jsonb_build_object('sub', $1::text, 'email', $2::text, 'email_verified', true), 'email', now(), now(), now())`, [id, email])
-    }
+    const { existed } = await saveLogin(client, email, pw, blank)
     const r = await fetch(`${url.replace(/\/$/, '')}/auth/v1/token?grant_type=password`, {
       method: 'POST', headers: { apikey: publishableKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: pw }),
     })
     if (!r.ok) throw new Error(`${name}'s login was saved but signing in failed (${r.status}). Tell Claude.`)
-    console.log(`  ✓ ${name}'s login ${found ? 'updated' : 'created'} and tested`)
+    console.log(`  ✓ ${name}'s login ${existed ? 'updated' : 'created'} and tested`)
   }
 }
+
+export { blankColumns }
