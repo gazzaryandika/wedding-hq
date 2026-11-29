@@ -45,16 +45,18 @@ Without Supabase settings the app runs in local mode: it reads the snapshot, kee
 
 One-time setup for a new project. Secrets live in `.env.supabase`, which is git-ignored and never read by the dev server.
 
-1. Create a free Supabase project (region Southeast Asia, Singapore). Under Authentication, turn off "Allow new users to sign up".
-2. `cp .env.supabase.example .env.supabase` and fill in the four values it lists.
+1. Create a free Supabase project. Under Authentication, turn off "Allow new users to sign up".
+2. Put the project URL and the Session pooler URI in `.env.supabase` (see `.env.supabase.example`).
 3. Run, in this order:
 
 ```bash
 npm run db:check    # dry run: schema + import into an in-memory Postgres, no live database touched
+npm run db:connect  # guided: pastes the publishable key and database password, creates and tests both logins
 npm run db:setup    # applies supabase/migrations/ to the live project (safe to re-run)
-npm run db:users    # creates the two logins; asks for each password without showing it
 npm run db:import   # loads the local snapshot into the live project (safe to re-run)
 ```
+
+`db:users` resets the two app passwords later. Logins are created through the database connection, so no secret API key is stored anywhere.
 
 4. Set the repository variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (Settings, Secrets and variables, Actions, Variables) and re-run the deploy workflow.
 
