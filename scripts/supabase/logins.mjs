@@ -1,45 +1,88 @@
-// Shared by db:users and db:connect: hidden prompts and the two logins.
+// Shared by db:users and db:connect: terminal prompts and the two logins.
 import { createInterface } from 'node:readline'
 import { LOGIN_EMAIL } from './lib.mjs'
 
-/** Asks in the terminal. hidden: nothing typed or pasted is shown. */
-export function ask(question, { hidden = false } = {}) {
+/** A visible prompt (for non-secret values). */
+export function ask(question) {
   return new Promise((resolve) => {
     const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true })
-    if (hidden) rl._writeToOutput = (s) => { if (s.includes(question)) rl.output.write(s) }
-    rl.question(question, (answer) => { rl.close(); if (hidden) process.stdout.write('\n'); resolve(answer.trim()) })
+    rl.question(question, (answer) => { rl.close(); resolve(answer.trim()) })
   })
 }
 
-/** Creates (or resets) gazza@ and puteri@ logins. Passwords are stored in UPPER CASE: the app upper-cases what is typed. */
-export async function createLogins(url, serviceKey) {
-  const base = url.replace(/\/$/, '')
-  // New-style secret keys (sb_secret_...) are not JWTs: they go in apikey only. Legacy service_role JWTs go in both.
-  const headers = { apikey: serviceKey, ...(serviceKey.startsWith('sb_') ? {} : { Authorization: `Bearer ${serviceKey}` }), 'Content-Type': 'application/json' }
-
-  async function findUser(email) {
-    for (let page = 1; page < 20; page++) {
-      const r = await fetch(`${base}/auth/v1/admin/users?page=${page}&per_page=100`, { headers })
-      if (!r.ok) throw new Error(`Supabase did not accept the secret key (${r.status}). Check you copied the sb_secret_ key.`)
-      const { users } = await r.json()
-      const hit = users.find((u) => u.email === email)
-      if (hit || users.length < 100) return hit ?? null
+/**
+ * A hidden prompt. Reads keystrokes in raw mode and echoes nothing, then says how many
+ * characters arrived so a paste can be confirmed without showing it. Strips bracketed-paste
+ * markers. Ctrl-C quits.
+ */
+export function askHidden(question) {
+  return new Promise((resolve) => {
+    const stdin = process.stdin
+    process.stdout.write(question)
+    if (!stdin.isTTY) { ask('').then(resolve); return }
+    stdin.setRawMode(true)
+    stdin.resume()
+    stdin.setEncoding('utf8')
+    let buf = ''
+    const finish = () => {
+      stdin.removeListener('data', onData)
+      stdin.setRawMode(false)
+      stdin.pause()
+      const v = buf.trim()
+      process.stdout.write(v ? `  (${v.length} characters received)\n` : '\n')
+      resolve(v)
     }
-    return null
+    const onData = (chunk) => {
+      for (const ch of chunk.replace(/\x1b\[20[01]~/g, '')) {
+        if (ch === '\r' || ch === '\n') { finish(); return }
+        if (ch === '\u0003') { stdin.setRawMode(false); process.stdout.write('\n'); process.exit(130) }
+        if (ch === '\u007f' || ch === '\b') { buf = buf.slice(0, -1); continue }
+        if (ch >= ' ') buf += ch
+      }
+    }
+    stdin.on('data', onData)
+  })
+}
+
+async function choosePassword(name) {
+  for (;;) {
+    const a = await askHidden(`  Choose the password ${name} will type to open the app, then Enter: `)
+    if (a.length < 6) { console.log('  At least 6 characters. Try again.'); continue }
+    const b = await askHidden(`  Type ${name}'s password again to confirm: `)
+    if (a !== b) { console.log('  The two did not match. Try again.'); continue }
+    return a.toUpperCase() // the app upper-cases what is typed at login
   }
+}
+
+/**
+ * Creates or resets the two logins straight in the database (no secret API key needed),
+ * then proves each one by signing in through the public auth endpoint.
+ */
+export async function createLogins(client, url, publishableKey) {
+  const cols = new Set((await client.query(`select column_name from information_schema.columns where table_schema = 'auth' and table_name = 'users'`)).rows.map((r) => r.column_name))
+  // GoTrue reads these as strings and fails on NULL, so they are set to ''.
+  const blank = ['confirmation_token', 'recovery_token', 'email_change_token_new', 'email_change', 'email_change_token_current', 'phone_change', 'phone_change_token', 'reauthentication_token'].filter((c) => cols.has(c))
 
   for (const [person, email] of Object.entries(LOGIN_EMAIL)) {
     const name = person === 'gazza' ? 'Gazza' : 'Puteri'
-    let pw = ''
-    while (pw.length < 6) {
-      pw = (await ask(`  ${name}'s app password (hidden while you type): `, { hidden: true })).toUpperCase()
-      if (pw.length < 6) console.log('  At least 6 characters. Try again.')
+    const pw = await choosePassword(name)
+    const found = (await client.query('select id from auth.users where email = $1', [email])).rows[0]
+    if (found) {
+      await client.query(`update auth.users set encrypted_password = extensions.crypt($2, extensions.gen_salt('bf')), email_confirmed_at = coalesce(email_confirmed_at, now()), updated_at = now() where id = $1`, [found.id, pw])
+    } else {
+      const id = (await client.query('select gen_random_uuid() as id')).rows[0].id
+      await client.query(
+        `insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at${blank.map((c) => `, ${c}`).join('')})
+         values ('00000000-0000-0000-0000-000000000000', $1, 'authenticated', 'authenticated', $2, extensions.crypt($3, extensions.gen_salt('bf')), now(),
+                 '{"provider":"email","providers":["email"]}', '{}', now(), now()${blank.map(() => `, ''`).join('')})`, [id, email, pw])
+      await client.query(
+        `insert into auth.identities (id, user_id, provider_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+         values (gen_random_uuid(), $1, $1::text, jsonb_build_object('sub', $1::text, 'email', $2::text, 'email_verified', true), 'email', now(), now(), now())`, [id, email])
     }
-    const existing = await findUser(email)
-    const r = existing
-      ? await fetch(`${base}/auth/v1/admin/users/${existing.id}`, { method: 'PUT', headers, body: JSON.stringify({ password: pw, email_confirm: true }) })
-      : await fetch(`${base}/auth/v1/admin/users`, { method: 'POST', headers, body: JSON.stringify({ email, password: pw, email_confirm: true }) })
-    if (!r.ok) throw new Error(`${email}: ${r.status} ${(await r.text()).slice(0, 200)}`)
-    console.log(`  ✓ ${name}'s login ${existing ? 'updated' : 'created'}`)
+    const r = await fetch(`${url.replace(/\/$/, '')}/auth/v1/token?grant_type=password`, {
+      method: 'POST', headers: { apikey: publishableKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: pw }),
+    })
+    if (!r.ok) throw new Error(`${name}'s login was saved but signing in failed (${r.status}). Tell Claude.`)
+    console.log(`  ✓ ${name}'s login ${found ? 'updated' : 'created'} and tested`)
   }
 }

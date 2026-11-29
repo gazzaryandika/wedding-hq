@@ -1,11 +1,10 @@
-// npm run db:connect: one guided pass for a new Supabase project. Asks for each value in turn
-// (copy it in the Supabase dashboard, paste here, Enter), checks it works, saves .env.supabase,
-// then creates the two logins. Secrets are never shown on screen.
+// npm run db:connect: one guided pass for a new Supabase project. Each step checks the value
+// works before saving it, and steps already done are skipped. Secrets are never shown.
 import { readFileSync, writeFileSync, chmodSync, existsSync, copyFileSync } from 'node:fs'
 import { join } from 'node:path'
 import pg from 'pg'
 import { ROOT, loadEnv } from './lib.mjs'
-import { ask, createLogins } from './logins.mjs'
+import { ask, askHidden, createLogins } from './logins.mjs'
 
 const file = join(ROOT, '.env.supabase')
 if (!existsSync(file)) copyFileSync(join(ROOT, '.env.supabase.example'), file)
@@ -24,59 +23,53 @@ function save(key, value) {
   chmodSync(file, 0o600)
 }
 
-const keysPage = `https://supabase.com/dashboard/project/${ref}/settings/api-keys`
-const dbPage = `https://supabase.com/dashboard/project/${ref}/database/settings`
-console.log(`\nWedding HQ: connect Supabase (5 short steps)\n`)
-
-// 1. Publishable key (public)
-console.log(`1/5  In Chrome, on the API Keys page (${keysPage}),`)
-console.log(`     click the copy icon next to the key starting with sb_publishable_`)
-let pub = ''
-while (!/^(sb_publishable_|eyJ)/.test(pub)) {
-  pub = await ask('     Paste it here and press Enter: ')
-  if (!/^(sb_publishable_|eyJ)/.test(pub)) console.log('     That does not look like the publishable key. It starts with sb_publishable_')
+const keyWorks = async (k) => k && (await fetch(`${url}/auth/v1/settings`, { headers: { apikey: k } }).catch(() => ({ ok: false }))).ok
+async function dbClient(pw) {
+  const c = new pg.Client({ connectionString: dbUrl.replace(/\[YOUR-(DATABASE-)?PASSWORD\]/, encodeURIComponent(pw)), ssl: { rejectUnauthorized: false }, connectionTimeoutMillis: 15000 })
+  try { await c.connect(); await c.query('select 1'); return c } catch (e) { await c.end().catch(() => {}); throw e }
 }
-save('VITE_SUPABASE_ANON_KEY', pub)
-console.log('     ✓ saved\n')
 
-// 2. Secret key (private)
-console.log('2/5  Same page, "Secret keys": click the copy icon next to sb_secret_ (right of the eye icon)')
-let secret = ''
-while (!/^(sb_secret_|eyJ)/.test(secret)) {
-  secret = await ask('     Paste it here (hidden) and press Enter: ', { hidden: true })
-  if (!/^(sb_secret_|eyJ)/.test(secret)) console.log('     That does not look like the secret key. It starts with sb_secret_')
+console.log('\nWedding HQ: connect Supabase (3 steps)\n')
+
+// 1. Publishable key (public, so it may show on screen)
+let pub = process.env.VITE_SUPABASE_ANON_KEY
+if (await keyWorks(pub)) console.log('1/3  Publishable key  ✓ already done')
+else {
+  console.log(`1/3  In Chrome, open https://supabase.com/dashboard/project/${ref}/settings/api-keys`)
+  console.log('     and click the copy icon next to the key starting with sb_publishable_')
+  for (;;) {
+    pub = await ask('     Paste it here and press Enter: ')
+    if (await keyWorks(pub)) break
+    console.log('     Supabase did not accept that. Copy the sb_publishable_ key again and paste it once.')
+  }
+  save('VITE_SUPABASE_ANON_KEY', pub)
+  console.log('     ✓ saved')
 }
-save('SUPABASE_SERVICE_ROLE_KEY', secret)
-console.log('     ✓ saved\n')
 
-// 3. Database password, checked against the database before it is saved
-console.log(`3/5  Open ${dbPage}`)
-console.log('     Click "Reset database password", then "Generate a password", then copy it.')
-let ok = false
-while (!ok) {
-  const pw = await ask('     Paste it here (hidden), click "Reset password" in Supabase, then press Enter: ', { hidden: true })
-  if (!pw) continue
-  const client = new pg.Client({ connectionString: dbUrl.replace(/\[YOUR-(DATABASE-)?PASSWORD\]/, encodeURIComponent(pw)), ssl: { rejectUnauthorized: false }, connectionTimeoutMillis: 15000 })
-  try {
-    await client.connect()
-    await client.query('select 1')
-    ok = true
-    save('DB_PASSWORD', pw)
-    console.log('     ✓ database reached, saved\n')
-  } catch (e) {
-    console.log(`     Could not log in to the database yet (${e.code ?? e.message}).`)
-    console.log('     Make sure you clicked "Reset password" in Supabase (it can take a minute), then paste the password again.')
-  } finally {
-    await client.end().catch(() => {})
+// 2. Database password, tested before it is saved
+let client = null
+try { if (process.env.DB_PASSWORD) client = await dbClient(process.env.DB_PASSWORD) } catch { /* ask below */ }
+if (client) console.log('2/3  Database password  ✓ already done')
+else {
+  console.log(`2/3  Open https://supabase.com/dashboard/project/${ref}/database/settings`)
+  console.log('     Click "Reset database password", then "Generate a password", copy it, and click "Reset password".')
+  while (!client) {
+    const pw = await askHidden('     Paste the password here (nothing will show) and press Enter: ')
+    if (!pw) continue
+    try { client = await dbClient(pw); save('DB_PASSWORD', pw); console.log('     ✓ database reached, saved') }
+    catch (e) { console.log(`     Could not log in yet (${e.code ?? e.message}). Wait a minute after "Reset password", then paste again.`) }
   }
 }
+save('SUPABASE_SERVICE_ROLE_KEY', '') // not needed: logins are created through the database
 
-// 4-5. The two app logins
-console.log('4/5 and 5/5  The passwords you two will type to open the app')
+// 3. The two app logins
+console.log('\n3/3  Your app passwords. Nothing shows while you type; that is normal.')
 try {
-  await createLogins(url, secret)
+  await createLogins(client, url, pub)
 } catch (e) {
   console.error(`     ${e.message}`)
-  process.exit(1)
+  process.exitCode = 1
+} finally {
+  await client.end().catch(() => {})
 }
-console.log('\nAll done. Go back to the chat and say "done".\n')
+if (!process.exitCode) console.log('\nAll done. Go back to the chat and say "done".\n')
