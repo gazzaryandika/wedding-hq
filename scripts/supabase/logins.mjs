@@ -44,13 +44,17 @@ export function askHidden(question) {
   })
 }
 
-async function choosePassword(name) {
+/** usedByOther(pw) says whether the other person's login already has this password. */
+async function choosePassword(name, usedByOther) {
   for (;;) {
     const a = await askHidden(`  Choose the password ${name} will type to open the app, then Enter: `)
     if (a.length < 6) { console.log('  At least 6 characters. Try again.'); continue }
     const b = await askHidden(`  Type ${name}'s password again to confirm: `)
     if (a !== b) { console.log('  The two did not match. Try again.'); continue }
-    return a.toUpperCase() // the app upper-cases what is typed at login
+    const pw = a.toUpperCase() // the app upper-cases what is typed at login
+    // The app tells the two of you apart by password alone, so they must differ.
+    if (await usedByOther(pw)) { console.log('  That is the other person\'s password. The app knows who you are by your password, so pick a different one.'); continue }
+    return pw
   }
 }
 
@@ -90,11 +94,14 @@ export async function saveLogin(client, email, pw, blank) {
 }
 
 /** Asks for both passwords, saves the logins, and proves each by signing in through the public auth endpoint. */
-export async function createLogins(client, url, publishableKey) {
+export async function createLogins(client, url, publishableKey, only = Object.keys(LOGIN_EMAIL)) {
   const blank = await blankColumns(client)
-  for (const [person, email] of Object.entries(LOGIN_EMAIL)) {
+  for (const [person, email] of Object.entries(LOGIN_EMAIL).filter(([p]) => only.includes(p))) {
     const name = person === 'gazza' ? 'Gazza' : 'Puteri'
-    const pw = await choosePassword(name)
+    const otherEmail = Object.entries(LOGIN_EMAIL).find(([p]) => p !== person)[1]
+    const usedByOther = async (pw) => (await client.query(
+      `select exists (select 1 from auth.users where email = $1::text and encrypted_password = extensions.crypt($2::text, encrypted_password)) as v`, [otherEmail, pw])).rows[0].v
+    const pw = await choosePassword(name, usedByOther)
     const { existed } = await saveLogin(client, email, pw, blank)
     const r = await fetch(`${url.replace(/\/$/, '')}/auth/v1/token?grant_type=password`, {
       method: 'POST', headers: { apikey: publishableKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: pw }),
