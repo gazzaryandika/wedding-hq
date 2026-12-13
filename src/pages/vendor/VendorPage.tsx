@@ -40,7 +40,9 @@ export function VendorPage() {
   const covered = vw.pickedPackage?.covers.filter((k) => k !== vw.cat.key) ?? []
 
   return (
-    <div className="mx-auto max-w-5xl space-y-3">
+    // Keyed by vendor: the edit-in-place fields keep their own text, so moving to another
+    // vendor must start them fresh, or a blur could save the previous vendor's name here.
+    <div key={v.id} className="mx-auto max-w-5xl space-y-3">
       <Link to="/vendor" className="inline-flex items-center gap-1 text-[13px] text-ink-2 hover:text-ink"><span className="rotate-180"><Icon name="chevron" size={14} /></span>Vendor</Link>
 
       {/* Header */}
