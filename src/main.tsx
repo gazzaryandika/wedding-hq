@@ -13,6 +13,8 @@ import { VendorList } from './pages/vendor/VendorList'
 import { VendorPage } from './pages/vendor/VendorPage'
 import { EditorProvider } from './app/editor'
 import { Toasts } from './components/overlays'
+import { UNREACHABLE_HELP } from './lib/data/messages'
+import { isUnreachable } from './lib/data/source'
 
 function App() {
   const { mode, viewer, error, snapshot } = useStore()
@@ -21,7 +23,7 @@ function App() {
   }
   if (!viewer) return <Login />
   if (error && !snapshot) {
-    return <Notice title="Gagal memuat data" body={error === 'no_snapshot' ? 'Snapshot lokal belum ada. Jalankan npm run snapshot.' : error} />
+    return <Notice title="Gagal memuat data" body={error === 'no_snapshot' ? 'Snapshot lokal belum ada. Jalankan npm run snapshot.' : isUnreachable(error) ? UNREACHABLE_HELP : error} />
   }
   return (
     <EditorProvider>

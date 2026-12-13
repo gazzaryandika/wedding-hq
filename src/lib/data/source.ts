@@ -19,6 +19,12 @@ export const FILE_BUCKET = 'files'
 export const MAX_FILE_BYTES = 20 * 1024 * 1024
 export type Row = { id: string } & Record<string, unknown>
 
+/** True when the database could not be reached at all (paused project, offline), as opposed to a refused request. */
+export function isUnreachable(e: unknown): boolean {
+  const m = e instanceof Error ? `${e.name} ${e.message}` : String(e)
+  return /unreachable|Failed to fetch|NetworkError|Load failed|AuthRetryableFetchError|fetch failed/i.test(m)
+}
+
 export interface DataSource {
   signIn(password: string, localAs?: Person): Promise<Person>
   restore(): Promise<Person | null>
@@ -63,6 +69,8 @@ function supabaseSource(): DataSource {
         const { error } = await sb.auth.signInWithPassword({ email: internal[p], password: pw })
         if (!error) return p
         if (error.status === 429) throw new Error('rate_limited')
+        // status 0: no answer at all. A paused Supabase project looks like this, not like a wrong password.
+        if (!error.status || isUnreachable(error)) throw new Error('unreachable')
       }
       throw new Error('wrong_password')
     },

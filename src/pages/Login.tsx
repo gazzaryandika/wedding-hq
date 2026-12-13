@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useStore } from '../lib/data/store'
+import { UNREACHABLE_HELP } from '../lib/data/messages'
 import type { Person } from '../lib/types'
 
 /** One field, nothing about the wedding on screen (P18 §4.1). */
@@ -17,7 +18,8 @@ export function Login() {
     try {
       await signIn(password, as)
     } catch (err) {
-      setError(err instanceof Error && err.message === 'rate_limited' ? 'Terlalu banyak percobaan. Coba lagi sebentar lagi.' : 'Password salah')
+      const m = err instanceof Error ? err.message : ''
+      setError(m === 'rate_limited' ? 'Terlalu banyak percobaan. Coba lagi sebentar lagi.' : m === 'unreachable' ? UNREACHABLE_HELP : 'Password salah')
     } finally {
       setBusy(false)
     }

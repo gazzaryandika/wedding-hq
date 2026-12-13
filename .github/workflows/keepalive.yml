@@ -1,9 +1,12 @@
 name: Keep Supabase awake
 
-# P01 §13: one call a day to the public health function, with the anon key only.
+# Free Supabase projects pause after about a week of too little database activity
+# (supabase.com/kb/faqs/platform/free-project-pausing). A single tiny call a day was not
+# enough in December 2026, so this runs twice a day and makes real database reads.
+# Uses the public anon key only: row-level security returns no rows, but the queries still run.
 on:
   schedule:
-    - cron: '17 6 * * *'
+    - cron: '17 6,18 * * *'
   workflow_dispatch:
 
 permissions: {}
@@ -13,7 +16,14 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ vars.VITE_SUPABASE_URL != '' }}
     steps:
-      - run: |
-          curl -fsS -X POST "${{ vars.VITE_SUPABASE_URL }}/rest/v1/rpc/health" \
-            -H "apikey: ${{ vars.VITE_SUPABASE_ANON_KEY }}" \
-            -H "Content-Type: application/json" -d '{}'
+      - name: Health function, then reads on the main tables
+        env:
+          URL: ${{ vars.VITE_SUPABASE_URL }}
+          KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          curl -fsS -X POST "$URL/rest/v1/rpc/health" -H "apikey: $KEY" -H "Content-Type: application/json" -d '{}'
+          for t in tasks guests vendors budget_lines vendor_payments settings; do
+            curl -fsS "$URL/rest/v1/$t?select=id&limit=1" -H "apikey: $KEY" > /dev/null
+          done
+          curl -fsS "$URL/auth/v1/settings" -H "apikey: $KEY" > /dev/null
+          echo "Supabase answered"
