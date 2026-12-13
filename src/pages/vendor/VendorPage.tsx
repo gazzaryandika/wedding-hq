@@ -109,7 +109,7 @@ export function VendorPage() {
                       <span className="min-w-0">
                         <span className="block text-[14px]">{p.name}{vw.pickedPackage?.id === p.id && <span className="ml-2 rounded bg-accent-wash px-1.5 py-0.5 text-[11px] font-semibold text-accent-ink">di rencana</span>}</span>
                         <span className="mt-0.5 block text-[12px] text-ink-3">
-                          {[p.pax_included ? `${p.pax_included} pax` : null, p.extra_pax_price ? `+${rpShort(p.extra_pax_price)}/pax` : null, p.covers.length > 1 ? `menutup ${p.covers.join(', ')}` : null, p.notes].filter(Boolean).join(' · ')}
+                          {[p.pax_included ? `${p.pax_included} pax` : null, p.extra_pax_price ? `+${rpShort(p.extra_pax_price)}/pax` : null, p.covers.length > 1 ? `menutup ${p.covers.map((k) => snapshot.vendor_categories.find((c) => c.key === k)?.name ?? k).join(', ')}` : null, p.notes].filter(Boolean).join(' · ')}
                           {p.needs_check && <span className="ml-1 text-warning-ink">perlu konfirmasi</span>}
                         </span>
                         {p.inclusions && <span className="mt-1 block text-[12px] text-ink-2">Termasuk: {p.inclusions}</span>}
