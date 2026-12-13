@@ -55,6 +55,9 @@ export function Tabungan() {
   const wed = weddingDay(s.settings)
   const wedLabel = monthYear(firstOfMonth(wed.date))
   const health = sv.gap >= 0 ? 'good' : sv.available >= sv.stillToPay * 0.9 ? 'warning' : 'critical'
+  const auto = !!s.settings.rates_updated_at
+  // Updated daily when automatic; ECB skips weekends and holidays, so allow a few days before warning.
+  const staleAfter = auto ? 5 : 30
   const rateAge = diffDays(today, s.settings.eur_rate_date)
   const goldAge = diffDays(today, s.settings.gold_price_date)
   const openDeposit = (person: Person, month: string, d: SavingsDeposit | null = null) => setDep({ d, person, month })
@@ -94,9 +97,12 @@ export function Tabungan() {
               </dl>
               <div className="mt-3 border-t border-[var(--hairline)] pt-3 text-[13px]">
                 <p className="flex items-baseline justify-between gap-2"><span className="text-ink-2">Nilai pasar hari ini</span><span className="font-semibold tnum">{rp(sv.marketValue)}</span></p>
-                <p className={`mt-1 flex items-center gap-1 text-[12px] ${rateAge > 30 || goldAge > 30 ? 'text-warning-ink' : 'text-ink-3'}`}>
-                  {(rateAge > 30 || goldAge > 30) && <Icon name="alert" size={12} />}
+                <p className={`mt-1 flex items-center gap-1 text-[12px] ${rateAge > staleAfter || goldAge > staleAfter ? 'text-warning-ink' : 'text-ink-3'}`}>
+                  {(rateAge > staleAfter || goldAge > staleAfter) && <Icon name="alert" size={12} />}
                   Kurs €1 = {rp(s.settings.eur_idr_rate)} ({dayDate(s.settings.eur_rate_date)}) · emas {rpShort(s.settings.gold_price_per_gram)}/g ({dayDate(s.settings.gold_price_date)})
+                </p>
+                <p className="mt-0.5 text-[11px] text-ink-3">
+                  {auto ? 'Diperbarui otomatis tiap hari: kurs Bank Sentral Eropa, harga emas dunia (biasanya sedikit di bawah harga Antam).' : 'Kurs diisi manual.'}
                 </p>
               </div>
             </section>

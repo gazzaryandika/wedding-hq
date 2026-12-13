@@ -28,6 +28,9 @@ export interface Settings {
   eur_rate_date: string
   gold_price_per_gram: number
   gold_price_date: string
+  /** Set by the daily refresh_rates() job (migration 0004). */
+  rates_updated_at?: string | null
+  rates_status?: string | null
   monthly_deposit_target: Record<Person, number>
   deposit_day: number
   guest_count_mode: CountMode

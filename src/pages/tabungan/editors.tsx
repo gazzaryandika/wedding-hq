@@ -110,6 +110,7 @@ export function DepositEditor({ deposit, person, month, onClose }: { deposit: Sa
             </label>
             <div className="text-[12px] text-ink-3">{f.currency === 'EUR' ? 'Kurs per €' : 'Harga per gram'}
               <div className="mt-1"><MoneyInput value={f.unit ?? 0} onChange={(n) => set({ unit: n, idrTouched: false })} /></div>
+              <p className="mt-1">{f.currency === 'EUR' ? 'Terisi kurs hari ini. Ganti dengan kurs yang dipakai saat transfer.' : 'Terisi harga emas dunia hari ini. Ganti dengan harga beli Antam.'}</p>
             </div>
           </div>
         )}
