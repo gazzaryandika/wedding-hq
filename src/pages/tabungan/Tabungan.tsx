@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useStore } from '../../lib/data/store'
 import type { Expense, Person, SavingsDeposit, SavingsGoal } from '../../lib/types'
 import { budgetSummary } from '../../lib/calc/budget'
-import { depositGrid, goalViews, savingsSummary, savingsTimeline, type CellState } from '../../lib/calc/savings'
+import { depositGrid, goalViews, ledgerCsv, savingsLedger, savingsSummary, savingsTimeline, type CellState, type LedgerEntry } from '../../lib/calc/savings'
 import { dayDate, diffDays, firstOfMonth, monthYear, todayIn, weddingDay } from '../../lib/calc/dates'
 import { rp, rpShort, pct } from '../../lib/format'
 import { Icon } from '../../components/Icon'
@@ -11,8 +11,8 @@ import { Meter, OwnerChip, StatusBadge } from '../../components/ui'
 import { Projection } from './Projection'
 import { DepositEditor, EXPENSE_KIND, ExpenseEditor, GoalEditor } from './editors'
 
-type Tab = 'ringkasan' | 'setoran' | 'pengeluaran' | 'tujuan'
-const TABS: [Tab, string][] = [['ringkasan', 'Ringkasan'], ['setoran', 'Setoran'], ['pengeluaran', 'Pengeluaran'], ['tujuan', 'Tujuan']]
+type Tab = 'ringkasan' | 'bukukas' | 'setoran' | 'pengeluaran' | 'tujuan'
+const TABS: [Tab, string][] = [['ringkasan', 'Ringkasan'], ['bukukas', 'Buku kas'], ['setoran', 'Setoran'], ['pengeluaran', 'Pengeluaran'], ['tujuan', 'Tujuan']]
 const NAME: Record<Person, string> = { gazza: 'Gazza', puteri: 'Puteri' }
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
 const mShort = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}`
@@ -47,11 +47,12 @@ export function Tabungan() {
       points: savingsTimeline(s, b.savingsShare, today),
       grid: depositGrid(s, today, proofIds),
       goals: goalViews(s, sv.balance, today),
+      ledger: savingsLedger(s),
       tbd: b.lines.some((l) => l.line.payer === 'tbd' && l.amount > 0),
     }
   }, [s, today])
   if (!s || !data || !viewer) return null
-  const { sv, points, grid, goals, tbd } = data
+  const { sv, points, grid, goals, tbd, ledger } = data
   const wed = weddingDay(s.settings)
   const wedLabel = monthYear(firstOfMonth(wed.date))
   const health = sv.gap >= 0 ? 'good' : sv.available >= sv.stillToPay * 0.9 ? 'warning' : 'critical'
@@ -76,11 +77,13 @@ export function Tabungan() {
         </div>
       </div>
 
-      <div role="tablist" className="flex w-fit rounded-xl bg-surface-2 p-1">
+      <div role="tablist" className="-mx-3 flex max-w-[calc(100%+1.5rem)] overflow-x-auto px-3 sm:mx-0 sm:max-w-full sm:px-0">
+        <div className="flex w-fit shrink-0 rounded-xl bg-surface-2 p-1">
         {TABS.map(([k, l]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-            className={`rounded-lg px-3 py-1.5 text-[13px] ${tab === k ? 'bg-surface font-semibold shadow-[0_0_0_1px_var(--ring)]' : 'text-ink-2'}`}>{l}</button>
+            className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] ${tab === k ? 'bg-surface font-semibold shadow-[0_0_0_1px_var(--ring)]' : 'text-ink-2'}`}>{l}</button>
         ))}
+        </div>
       </div>
 
       {tab === 'ringkasan' && (
@@ -170,6 +173,8 @@ export function Tabungan() {
           </section>
         </>
       )}
+
+      {tab === 'bukukas' && <Ledger entries={ledger} today={today} onOpen={(e) => e.deposit ? openDeposit(e.deposit.contributor, firstOfMonth(e.deposit.period_month), e.deposit) : e.expense && setExp(e.expense)} />}
 
       {tab === 'setoran' && (
         <section className="card overflow-hidden">
@@ -277,5 +282,89 @@ function Cell({ c, onOpen, target, wedding }: { c: { deposits: SavingsDeposit[];
     <button onClick={() => onOpen(null)} className={`flex items-center gap-1 rounded-md px-1.5 py-1 text-[12px] font-semibold ${c.state === 'terlambat' ? 'text-critical-ink' : 'text-accent-ink'}`}>
       {c.state === 'terlambat' ? <Icon name="alert" size={12} /> : <Icon name="plus" size={12} />}{c.state === 'terlambat' ? 'Terlambat' : 'Setor'}
     </button>
+  )
+}
+
+/* ---------- Buku kas (ledger) ---------- */
+
+function Ledger({ entries, today, onOpen }: { entries: LedgerEntry[]; today: string; onOpen: (e: LedgerEntry) => void }) {
+  const [dir, setDir] = useState<'semua' | 'masuk' | 'keluar'>('semua')
+  const [who, setWho] = useState<'semua' | Person>('semua')
+  const [noProof, setNoProof] = useState(false)
+  const shown = entries.filter((e) => (dir === 'semua' || (dir === 'masuk' ? e.amountIn > 0 : e.amountOut > 0)) && (who === 'semua' || e.person === who) && (!noProof || e.proof.count === 0))
+  const missing = entries.filter((e) => e.proof.count === 0).length
+  const totalIn = shown.reduce((a, e) => a + e.amountIn, 0)
+  const totalOut = shown.reduce((a, e) => a + e.amountOut, 0)
+  const when = (e: LedgerEntry) => (e.dateKnown ? dayDate(e.date) : `${monthYear(e.date)}`)
+  const recorded = (e: LedgerEntry) => e.imported ? 'Diimpor dari Sheet' : e.recordedAt
+    ? `${dayDate(e.recordedAt.slice(0, 10))}, ${new Date(e.recordedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}${e.recordedBy ? ` · ${NAME[e.recordedBy]}` : ''}` : '-'
+  const exportCsv = () => {
+    const url = URL.createObjectURL(new Blob([ledgerCsv(entries)], { type: 'text/csv;charset=utf-8' }))
+    Object.assign(document.createElement('a'), { href: url, download: `Buku kas tabungan ${today}.csv` }).click()
+    setTimeout(() => URL.revokeObjectURL(url), 2000)
+  }
+  const chip = (on: boolean) => `rounded-md px-2 py-1 ${on ? 'bg-accent-wash font-semibold text-accent-ink shadow-[0_0_0_1px_var(--accent)]' : 'bg-surface-2 text-ink-2'}`
+  const Proof = ({ e }: { e: LedgerEntry }) => e.proof.count
+    ? <span className="flex items-center gap-1 text-good-ink"><Icon name="file" size={13} />{e.proof.count} file</span>
+    : <span className="flex items-center gap-1 text-warning-ink"><Icon name="alert" size={13} />tanpa bukti</span>
+
+  return (
+    <section className="card overflow-hidden">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--hairline)] p-2.5 text-[12px]">
+        {(['semua', 'masuk', 'keluar'] as const).map((d) => <button key={d} onClick={() => setDir(d)} aria-pressed={dir === d} className={chip(dir === d)}>{d === 'semua' ? 'Semua' : d === 'masuk' ? 'Masuk' : 'Keluar'}</button>)}
+        <span className="mx-0.5 h-4 w-px bg-[var(--hairline)]" />
+        {(['semua', 'gazza', 'puteri'] as const).map((p) => <button key={p} onClick={() => setWho(p)} aria-pressed={who === p} className={chip(who === p)}>{p === 'semua' ? 'Berdua' : NAME[p]}</button>)}
+        {missing > 0 && <button onClick={() => setNoProof((x) => !x)} aria-pressed={noProof} className={noProof ? chip(true) : 'rounded-md bg-warning-wash px-2 py-1 text-warning-ink'}>Tanpa bukti · {missing}</button>}
+        <button onClick={exportCsv} className="ml-auto flex items-center gap-1 rounded-md bg-surface-2 px-2 py-1 text-ink-2 hover:text-ink"><Icon name="file" size={13} />CSV</button>
+      </div>
+
+      {/* Laptop: a real ledger table */}
+      <table className="hidden w-full text-[13px] lg:table">
+        <thead className="border-b border-[var(--hairline)] text-[12px] text-ink-3">
+          <tr>
+            <th className="px-4 py-2 text-left font-medium">Tanggal transfer</th><th className="px-2 py-2 text-left font-medium">Keterangan</th>
+            <th className="px-2 py-2 text-right font-medium">Masuk</th><th className="px-2 py-2 text-right font-medium">Keluar</th><th className="px-2 py-2 text-right font-medium">Saldo</th>
+            <th className="px-3 py-2 text-left font-medium">Bukti</th><th className="px-4 py-2 text-left font-medium">Dicatat</th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((e) => (
+            <tr key={e.key} onClick={() => onOpen(e)} className="cursor-pointer border-b border-[var(--hairline)] last:border-0 hover:bg-surface-2/60">
+              <td className="whitespace-nowrap px-4 py-2.5">{when(e)}{!e.dateKnown && <span className="block text-[11px] text-ink-3">tanggal tidak dicatat</span>}</td>
+              <td className="px-2 py-2.5"><span className="flex items-center gap-1.5">{e.person && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: `var(--${e.person})` }} />}{e.title}</span><span className="block text-[12px] text-ink-3">{e.detail}</span></td>
+              <td className="px-2 py-2.5 text-right tnum">{e.amountIn ? <span className="text-good-ink">+{rp(e.amountIn)}</span> : ''}</td>
+              <td className="px-2 py-2.5 text-right tnum">{e.amountOut ? `−${rp(e.amountOut)}` : ''}</td>
+              <td className="px-2 py-2.5 text-right font-semibold tnum">{rp(e.balance)}</td>
+              <td className="whitespace-nowrap px-3 py-2.5 text-[12px]"><Proof e={e} /></td>
+              <td className="whitespace-nowrap px-4 py-2.5 text-[12px] text-ink-3">{recorded(e)}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot className="border-t border-[var(--baseline)] font-semibold">
+          <tr><td className="px-4 py-2.5" colSpan={2}>{shown.length} baris</td><td className="px-2 py-2.5 text-right text-good-ink tnum">+{rp(totalIn)}</td><td className="px-2 py-2.5 text-right tnum">−{rp(totalOut)}</td><td colSpan={3} /></tr>
+        </tfoot>
+      </table>
+
+      {/* Phone: one line per movement */}
+      <ul className="divide-y divide-[var(--hairline)] lg:hidden">
+        {shown.map((e) => (
+          <li key={e.key}>
+            <button onClick={() => onOpen(e)} className="flex w-full items-start justify-between gap-3 px-3 py-2.5 text-left">
+              <span className="min-w-0">
+                <span className="flex items-center gap-1.5 text-[14px]">{e.person && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: `var(--${e.person})` }} />}<span className="truncate">{e.title}</span></span>
+                <span className="mt-0.5 block text-[12px] text-ink-3">{when(e)} · {e.detail}</span>
+                <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-ink-3"><Proof e={e} /><span>{recorded(e)}</span></span>
+              </span>
+              <span className="shrink-0 text-right">
+                <span className={`block text-[14px] font-semibold tnum ${e.amountIn ? 'text-good-ink' : ''}`}>{e.amountIn ? `+${rpShort(e.amountIn)}` : `−${rpShort(e.amountOut)}`}</span>
+                <span className="block text-[11px] text-ink-3 tnum">saldo {rpShort(e.balance)}</span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {!shown.length && <p className="p-6 text-center text-[14px] text-ink-3">Tidak ada baris yang cocok.</p>}
+      <p className="border-t border-[var(--hairline)] px-4 py-2.5 text-[12px] text-ink-3">Ketuk baris untuk melihat atau menambah bukti transfer. Saldo dihitung dari baris paling lama.</p>
+    </section>
   )
 }

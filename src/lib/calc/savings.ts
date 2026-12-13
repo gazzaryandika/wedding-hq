@@ -209,3 +209,85 @@ export function goalViews(s: Snapshot, balance: number, today: string): GoalView
     return { goal, allocated, pct: goal.target_amount ? allocated / goal.target_amount : 0, monthsLeft, perMonth: monthsLeft ? Math.ceil(rest / monthsLeft) : null }
   })
 }
+
+/* ---------- Buku kas: the savings ledger ---------- */
+
+export interface LedgerEntry {
+  key: string
+  type: 'setoran' | 'pengeluaran' | 'pengembalian'
+  /** When the money moved: transfer date, expense date or repayment date. */
+  date: string
+  /** False when only the month is known (old Sheet rows without a date). */
+  dateKnown: boolean
+  recordedAt: string | null
+  recordedBy: Person | null
+  imported: boolean
+  person: Person | null
+  title: string
+  detail: string
+  amountIn: number
+  amountOut: number
+  /** Book balance right after this line. */
+  balance: number
+  proof: { entityType: 'savings_deposits' | 'expenses' | 'vendor_payments'; entityId: string; count: number }
+  deposit?: Snapshot['savings_deposits'][number]
+  expense?: Snapshot['expenses'][number]
+}
+
+const idr = (n: number) => `Rp${Math.round(n).toLocaleString('id-ID')}`
+
+/**
+ * Every rupiah in and out of the joint savings, oldest to newest with a running book balance,
+ * returned newest first. A repaid loan adds its own "pengembalian" line on the repayment date,
+ * so the last balance always equals savingsSummary().balance.
+ */
+export function savingsLedger(s: Snapshot): LedgerEntry[] {
+  const personOf = new Map(s.profiles.map((p) => [p.id, p.person]))
+  const count = (type: LedgerEntry['proof']['entityType'], id: string) => s.attachments.filter((a) => a.entity_type === type && a.entity_id === id && a.kind === 'file').length
+  const cats = new Map(s.vendor_categories.map((c) => [c.id, c.name]))
+  const vendorOfPayment = new Map(s.vendor_payments.map((p) => [p.id, s.vendors.find((v) => v.id === p.vendor_id)?.name ?? '']))
+  const rows: Omit<LedgerEntry, 'balance'>[] = []
+
+  for (const d of s.savings_deposits) {
+    const detail = d.currency === 'EUR' ? `€${d.amount_original.toLocaleString('id-ID')} × ${idr(d.unit_price ?? 0)}`
+      : d.currency === 'EMAS' ? `${d.amount_original.toLocaleString('id-ID')} g emas${d.unit_price ? ` × ${idr(d.unit_price)}/g` : ''}` : 'Rupiah'
+    rows.push({
+      key: `d-${d.id}`, type: 'setoran', date: d.deposit_date ?? d.period_month, dateKnown: !!d.deposit_date,
+      recordedAt: d.created_at ?? null, recordedBy: d.created_by ? personOf.get(d.created_by) ?? null : null, imported: !!d.source_ref,
+      person: d.contributor, title: `Setoran ${d.contributor === 'gazza' ? 'Gazza' : 'Puteri'}`, detail,
+      amountIn: d.amount_idr, amountOut: 0, proof: { entityType: 'savings_deposits', entityId: d.id, count: count('savings_deposits', d.id) }, deposit: d,
+    })
+  }
+  for (const e of s.expenses) {
+    const where = e.vendor_payment_id ? vendorOfPayment.get(e.vendor_payment_id) : e.category_id ? cats.get(e.category_id) : null
+    const proof = e.vendor_payment_id
+      ? { entityType: 'vendor_payments' as const, entityId: e.vendor_payment_id, count: count('vendor_payments', e.vendor_payment_id) }
+      : { entityType: 'expenses' as const, entityId: e.id, count: count('expenses', e.id) }
+    const base = { recordedAt: e.created_at ?? null, recordedBy: e.created_by ? personOf.get(e.created_by) ?? null : null, imported: !!e.source_ref, expense: e, proof }
+    rows.push({
+      ...base, key: `e-${e.id}`, type: 'pengeluaran', date: e.date, dateKnown: true, person: e.taken_from, title: e.purpose,
+      detail: [e.kind === 'pinjaman' ? 'Pinjaman' : e.kind === 'koreksi' ? 'Koreksi' : 'Pembayaran', where].filter(Boolean).join(' · '),
+      amountIn: 0, amountOut: e.amount_idr,
+    })
+    if (e.kind === 'pinjaman' && e.repaid_at) {
+      rows.push({
+        ...base, key: `r-${e.id}`, type: 'pengembalian', date: e.repaid_at, dateKnown: true, person: e.owed_by,
+        title: `Pengembalian: ${e.purpose}`, detail: 'Pinjaman dikembalikan', amountIn: e.amount_idr, amountOut: 0,
+      })
+    }
+  }
+  rows.sort((a, b) => a.date.localeCompare(b.date) || (a.recordedAt ?? '').localeCompare(b.recordedAt ?? '') || a.key.localeCompare(b.key))
+  let balance = 0
+  return rows.map((r) => ({ ...r, balance: (balance += r.amountIn - r.amountOut) })).reverse()
+}
+
+/** The ledger as CSV, oldest first, for a spreadsheet or the bank. Built in the browser, never uploaded. */
+export function ledgerCsv(entries: LedgerEntry[]): string {
+  const esc = (v: unknown) => { const t = v == null ? '' : String(v); return /[",\n;]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t }
+  const head = ['Tanggal transfer', 'Jenis', 'Siapa', 'Keterangan', 'Rincian', 'Masuk', 'Keluar', 'Saldo', 'Bukti', 'Dicatat', 'Dicatat oleh']
+  const rows = [...entries].reverse().map((e) => [
+    e.dateKnown ? e.date : `${e.date.slice(0, 7)} (bulan)`, e.type, e.person ?? '', e.title, e.detail, e.amountIn || '', e.amountOut || '', e.balance,
+    e.proof.count ? `${e.proof.count} file` : 'tidak ada', e.imported ? 'diimpor dari Sheet' : e.recordedAt?.slice(0, 16).replace('T', ' ') ?? '', e.recordedBy ?? '',
+  ].map(esc).join(','))
+  return '﻿' + [head.join(','), ...rows].join('\n')
+}

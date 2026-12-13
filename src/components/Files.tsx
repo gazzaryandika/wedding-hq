@@ -18,6 +18,60 @@ const iconOf = (a: Attachment) => (a.kind === 'link' ? 'link' : a.mime?.startsWi
  * Files and links on one row (P13 §6.2 File dan link, P14 proof of payment). Files go to the
  * private Storage bucket in production and to IndexedDB in local mode; the row only holds the path.
  */
+/** Uploads files for one row: Storage (or IndexedDB locally) first, then the attachments row. */
+export function useUploader() {
+  const { insert, toast, viewerId } = useStore()
+  async function upload(entityType: Attachment['entity_type'], entityId: string, files: FileList | File[], purpose: NonNullable<Attachment['purpose']>, onDone?: () => void) {
+    if (!source) return
+    for (const f of Array.from(files)) {
+      try {
+        if (f.size > MAX_FILE_BYTES) { toast(`${f.name} lebih dari 20 MB`, undefined, 5000, 'warning'); continue }
+        const id = crypto.randomUUID()
+        const path = `${entityType}/${entityId}/${id}-${f.name.replace(/[^\w.-]+/g, '_').slice(-80)}`
+        await source.putFile(path, f)
+        await insert('attachments', {
+          id, entity_type: entityType, entity_id: entityId, kind: 'file', url: null, bucket: FILE_BUCKET, path,
+          filename: f.name, mime: f.type || null, size_bytes: f.size, label: null, purpose,
+          created_at: new Date().toISOString(), created_by: viewerId,
+        })
+        toast(`Tersimpan: ${f.name}`)
+      } catch {
+        toast(`Gagal upload ${f.name}`, undefined, 5000, 'warning')
+      } finally {
+        onDone?.()
+      }
+    }
+  }
+  return { upload }
+}
+
+/**
+ * File picker for a form that is not saved yet: holds the chosen files until the row exists,
+ * then the form calls useUploader().upload with the new row's id.
+ */
+export function PendingFiles({ files, onChange, label = 'Pilih bukti' }: { files: File[]; onChange: (f: File[]) => void; label?: string }) {
+  const input = useRef<HTMLInputElement>(null)
+  return (
+    <div>
+      {files.length > 0 && (
+        <ul className="mb-2 divide-y divide-[var(--hairline)] rounded-lg border border-[var(--hairline)]">
+          {files.map((f, i) => (
+            <li key={`${f.name}${i}`} className="flex items-center gap-2 px-2.5 py-1.5 text-[13px]">
+              <Icon name={f.type.startsWith('image/') ? 'image' : 'file'} size={15} className="shrink-0 text-ink-3" />
+              <span className="min-w-0 flex-1 truncate">{f.name}</span>
+              <span className="shrink-0 text-[11px] text-ink-3">{sizeText(f.size)}</span>
+              <button type="button" onClick={() => onChange(files.filter((_, j) => j !== i))} aria-label={`Buang ${f.name}`} className="grid h-7 w-7 place-items-center rounded-md text-ink-3 hover:text-critical-ink"><Icon name="trash" size={14} /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <button type="button" onClick={() => input.current?.click()} className="flex items-center gap-1.5 rounded-lg bg-surface-2 px-3 py-2 text-[13px] font-semibold text-ink"><Icon name="upload" size={15} />{files.length ? 'Tambah lagi' : label}</button>
+      <input ref={input} type="file" multiple accept={ACCEPT} className="hidden" onChange={(e) => { if (e.target.files) onChange([...files, ...Array.from(e.target.files)]); e.target.value = '' }} />
+      <p className="mt-1 text-[11px] text-ink-3">Terunggah saat disimpan. Screenshot atau PDF, maksimal 20 MB.</p>
+    </div>
+  )
+}
+
 export function Files({ entityType, entityId, defaultPurpose = 'lainnya', emptyText }: {
   entityType: Attachment['entity_type']; entityId: string; defaultPurpose?: NonNullable<Attachment['purpose']>; emptyText?: string
 }) {
@@ -32,27 +86,10 @@ export function Files({ entityType, entityId, defaultPurpose = 'lainnya', emptyT
     .filter((a) => a.entity_type === entityType && a.entity_id === entityId)
     .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
 
+  const uploader = useUploader()
   async function upload(files: FileList | File[]) {
-    if (!source) return
-    for (const f of Array.from(files)) {
-      if (f.size > MAX_FILE_BYTES) { toast(`${f.name} lebih dari 20 MB`, undefined, 5000, 'warning'); continue }
-      const id = crypto.randomUUID()
-      const path = `${entityType}/${entityId}/${id}-${f.name.replace(/[^\w.-]+/g, '_').slice(-80)}`
-      setBusy((b) => b + 1)
-      try {
-        await source.putFile(path, f)
-        await insert('attachments', {
-          id, entity_type: entityType, entity_id: entityId, kind: 'file', url: null, bucket: FILE_BUCKET, path,
-          filename: f.name, mime: f.type || null, size_bytes: f.size, label: null, purpose: defaultPurpose,
-          created_at: new Date().toISOString(), created_by: viewerId,
-        })
-        toast(`Tersimpan: ${f.name}`)
-      } catch {
-        toast(`Gagal upload ${f.name}`, undefined, 5000, 'warning')
-      } finally {
-        setBusy((b) => b - 1)
-      }
-    }
+    setBusy((b) => b + files.length)
+    await uploader.upload(entityType, entityId, files, defaultPurpose, () => setBusy((b) => b - 1))
   }
 
   async function open(a: Attachment) {

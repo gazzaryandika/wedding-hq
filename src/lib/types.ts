@@ -257,6 +257,9 @@ export interface SavingsDeposit {
   notes: string | null
   proof_attachment_id?: string | null
   source_ref?: string | null
+  /** When and by whom the row was recorded (audit columns, set by the database). */
+  created_at?: string | null
+  created_by?: string | null
 }
 
 export interface Expense {
@@ -275,6 +278,8 @@ export interface Expense {
   description?: string | null
   proof_attachment_id?: string | null
   source_ref?: string | null
+  created_at?: string | null
+  created_by?: string | null
 }
 
 export interface Contact {

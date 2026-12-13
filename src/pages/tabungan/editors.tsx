@@ -7,7 +7,7 @@ import { KIND_LABEL } from '../../lib/calc/payments'
 import { rp, rpShort } from '../../lib/format'
 import { Icon } from '../../components/Icon'
 import { Sheet } from '../../components/overlays'
-import { Files } from '../../components/Files'
+import { Files, PendingFiles, useUploader } from '../../components/Files'
 import { MoneyInput } from '../vendor/Booking'
 import { usePaymentActions } from '../vendor/Payments'
 
@@ -43,7 +43,9 @@ export function savingsMonths(deposits: SavingsDeposit[], weddingIso: string, to
 /* ---------- Deposit (P15 §6.2) ---------- */
 
 export function DepositEditor({ deposit, person, month, onClose }: { deposit: SavingsDeposit | null; person: Person; month: string; onClose: () => void }) {
-  const { snapshot, viewer, insert, update, remove } = useStore()
+  const { snapshot, viewer, viewerId, insert, update, remove } = useStore()
+  const uploader = useUploader()
+  const [proofs, setProofs] = useState<File[]>([])
   const s = snapshot!
   const today = todayIn(s.profiles.find((p) => p.person === viewer)?.timezone ?? 'Asia/Jakarta')
   const months = savingsMonths(s.savings_deposits, weddingDay(s.settings).date, today)
@@ -77,7 +79,11 @@ export function DepositEditor({ deposit, person, month, onClose }: { deposit: Sa
       amount_original: original, unit_price: f.currency === 'IDR' ? null : f.unit, amount_idr: f.idr, notes: f.notes.trim() || null,
     }
     if (deposit) void update('savings_deposits', deposit.id, row, 'Setoran diubah')
-    else void insert('savings_deposits', { id: crypto.randomUUID(), ...row, proof_attachment_id: null, source_ref: null }, `Setoran ${NAME[f.contributor]} ${monthYear(f.period_month)}`)
+    else {
+      const id = crypto.randomUUID()
+      void insert('savings_deposits', { id, ...row, proof_attachment_id: null, source_ref: null, created_at: new Date().toISOString(), created_by: viewerId }, `Setoran ${NAME[f.contributor]} ${monthYear(f.period_month)}`)
+        .then(() => { if (proofs.length) void uploader.upload('savings_deposits', id, proofs, 'bukti_bayar') })
+    }
     onClose()
   }
 
@@ -124,7 +130,7 @@ export function DepositEditor({ deposit, person, month, onClose }: { deposit: Sa
         </label>
         <Row label="Bukti transfer">
           {deposit ? <Files entityType="savings_deposits" entityId={deposit.id} defaultPurpose="bukti_bayar" emptyText="Belum ada bukti." />
-            : <p className="text-[13px] text-ink-3">Simpan dulu, lalu tambahkan screenshot buktinya.</p>}
+            : <PendingFiles files={proofs} onChange={setProofs} label="Pilih screenshot transfer" />}
         </Row>
       </div>
     </Sheet>
@@ -134,7 +140,9 @@ export function DepositEditor({ deposit, person, month, onClose }: { deposit: Sa
 /* ---------- Expense (P15 §6.3) ---------- */
 
 export function ExpenseEditor({ expense, onClose }: { expense: Expense | null; onClose: () => void }) {
-  const { snapshot, viewer, insert, update, remove } = useStore()
+  const { snapshot, viewer, viewerId, insert, update, remove } = useStore()
+  const uploader = useUploader()
+  const [proofs, setProofs] = useState<File[]>([])
   const pay = usePaymentActions()
   const s = snapshot!
   const today = todayIn(s.profiles.find((p) => p.person === viewer)?.timezone ?? 'Asia/Jakarta')
@@ -191,7 +199,10 @@ export function ExpenseEditor({ expense, onClose }: { expense: Expense | null; o
     return (
       <Sheet open onClose={onClose} title={<p className="text-[17px] font-semibold">Bayar vendor dari tabungan</p>}
         footer={<div className="flex items-center justify-between gap-2"><button onClick={() => setForVendor(null)} className="rounded-lg px-3 py-2.5 text-[14px] text-ink-2">Kembali</button>
-          <button disabled={!p} onClick={() => { if (p) void pay.markPaid(p, payDate, 'tabungan_bersama'); onClose() }} className="rounded-lg bg-accent px-4 py-2.5 text-[14px] font-semibold text-white disabled:opacity-40">Tandai lunas</button></div>}>
+          <button disabled={!p} onClick={() => {
+            if (p) void pay.markPaid(p, payDate, 'tabungan_bersama').then(() => { if (proofs.length) void uploader.upload('vendor_payments', p.id, proofs, 'bukti_bayar') })
+            onClose()
+          }} className="rounded-lg bg-accent px-4 py-2.5 text-[14px] font-semibold text-white disabled:opacity-40">Tandai lunas</button></div>}>
         {scheduled.length ? (
           <ul className="space-y-1.5">
             {scheduled.map((x) => (
@@ -207,7 +218,8 @@ export function ExpenseEditor({ expense, onClose }: { expense: Expense | null; o
           </ul>
         ) : <p className="text-[14px] text-ink-3">Belum ada pembayaran terjadwal. Atur jadwal bayar dari halaman vendor dulu.</p>}
         <label className="mt-4 block text-[12px] text-ink-3">Tanggal bayar<input type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} className={field} /></label>
-        <p className="mt-2 text-[12px] text-ink-3">Jumlahnya mengikuti pembayaran itu. Bukti bisa ditambahkan di pembayarannya.</p>
+        <p className="mt-2 text-[12px] text-ink-3">Jumlahnya mengikuti pembayaran itu.</p>
+        <div className="mt-4"><p className="mb-1.5 text-[12px] text-ink-3">Bukti transfer</p><PendingFiles files={proofs} onChange={setProofs} label="Pilih bukti transfer" /></div>
       </Sheet>
     )
   }
@@ -222,7 +234,11 @@ export function ExpenseEditor({ expense, onClose }: { expense: Expense | null; o
       category_id: needsCategory ? f.category : f.category || null, vendor_payment_id: null,
     }
     if (expense) void update('expenses', expense.id, row, 'Pengeluaran diubah')
-    else void insert('expenses', { id: crypto.randomUUID(), ...row, proof_attachment_id: null, source_ref: null }, `Pengeluaran: ${row.purpose}`)
+    else {
+      const id = crypto.randomUUID()
+      void insert('expenses', { id, ...row, proof_attachment_id: null, source_ref: null, created_at: new Date().toISOString(), created_by: viewerId }, `Pengeluaran: ${row.purpose}`)
+        .then(() => { if (proofs.length) void uploader.upload('expenses', id, proofs, 'bukti_bayar') })
+    }
     onClose()
   }
   return (
@@ -261,7 +277,7 @@ export function ExpenseEditor({ expense, onClose }: { expense: Expense | null; o
         )}
         <label className="block text-[12px] text-ink-3">Keterangan<textarea value={f.description} onChange={(e) => set({ description: e.target.value })} rows={2} className={field} /></label>
         <Row label="Bukti">
-          {expense ? <Files entityType="expenses" entityId={expense.id} defaultPurpose="bukti_bayar" emptyText="Belum ada bukti." /> : <p className="text-[13px] text-ink-3">Simpan dulu, lalu tambahkan buktinya.</p>}
+          {expense ? <Files entityType="expenses" entityId={expense.id} defaultPurpose="bukti_bayar" emptyText="Belum ada bukti." /> : <PendingFiles files={proofs} onChange={setProofs} label="Pilih bukti" />}
         </Row>
       </div>
     </Sheet>
