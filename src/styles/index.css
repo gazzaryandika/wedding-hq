@@ -27,6 +27,8 @@
   --ord-1: #1c5cab;           /* ordinal ramp, blue 550 / 400 / 250 */
   --ord-2: #3987e5;
   --ord-3: #86b6ef;
+  --series-1: #257de0;        /* chart categorical slots, validated (dataviz) */
+  --series-2: #f47230;
 
   --gazza: #2a78d6;
   --puteri: #e87ba4;
@@ -62,6 +64,8 @@
     --ord-1: #6da7ec;
     --ord-2: #3987e5;
     --ord-3: #184f95;
+    --series-1: #338ced;
+    --series-2: #e76624;
     --gazza: #3987e5;
     --puteri: #d55181;
     --berdua: #9085e9;

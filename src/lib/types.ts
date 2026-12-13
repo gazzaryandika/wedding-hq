@@ -212,7 +212,7 @@ export interface VendorPayment {
 /** A file in Storage or a link, hung on any row (P02 attachments). */
 export interface Attachment {
   id: string
-  entity_type: 'vendors' | 'vendor_payments'
+  entity_type: 'vendors' | 'vendor_payments' | 'savings_deposits' | 'expenses'
   entity_id: string
   kind: 'file' | 'link'
   url: string | null
@@ -240,7 +240,7 @@ export interface OpenQuestion {
   related_category_id: string | null
 }
 
-export interface SavingsGoal { id: string; name: string; target_amount: number; target_date: string | null; priority: number }
+export interface SavingsGoal { id: string; name: string; target_amount: number; target_date: string | null; priority: number; allocation_pct?: number | null }
 
 export interface SavingsDeposit {
   id: string
@@ -252,6 +252,8 @@ export interface SavingsDeposit {
   unit_price: number | null
   amount_idr: number
   notes: string | null
+  proof_attachment_id?: string | null
+  source_ref?: string | null
 }
 
 export interface Expense {
@@ -267,6 +269,9 @@ export interface Expense {
   repaid_at: string | null
   vendor_payment_id: string | null
   category_id: string | null
+  description?: string | null
+  proof_attachment_id?: string | null
+  source_ref?: string | null
 }
 
 export interface Contact {

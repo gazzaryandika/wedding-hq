@@ -24,7 +24,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const loc = useLocation()
   const onVendor = loc.pathname.startsWith('/vendor')
   const onGuests = loc.pathname.startsWith('/undangan')
-  const fabLabel = onVendor ? 'Tambah vendor' : onGuests ? 'Tambah tamu' : 'Tambah tugas'
+  const onSavings = loc.pathname.startsWith('/tabungan')
+  const fabLabel = onVendor ? 'Tambah vendor' : onGuests ? 'Tambah tamu' : onSavings ? 'Tambah setoran' : 'Tambah tugas'
   const tz = snapshot?.profiles.find((p) => p.person === viewer)?.timezone ?? 'Asia/Jakarta'
   const name = viewer === 'gazza' ? 'Gazza' : 'Puteri'
   const moreActive = PAGES.some((p) => !p.tab && p.to === loc.pathname) || loc.pathname === '/lainnya'
@@ -77,7 +78,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </nav>
 
       {/* Quick Add (+). The forms arrive with their pages. */}
-      <button onClick={() => (onVendor ? navigate('/vendor?new=1') : onGuests ? navigate('/undangan?add=1') : editor.newTask())} aria-label={fabLabel} title={fabLabel} className="fixed bottom-[84px] right-4 z-30 grid h-12 w-12 place-items-center rounded-2xl bg-accent text-white shadow-lg shadow-[rgba(42,120,214,0.3)] hover:brightness-110 lg:bottom-6 lg:right-6">
+      <button onClick={() => (onVendor ? navigate('/vendor?new=1') : onGuests ? navigate('/undangan?add=1') : onSavings ? navigate('/tabungan?setor=1') : editor.newTask())} aria-label={fabLabel} title={fabLabel} className="fixed bottom-[84px] right-4 z-30 grid h-12 w-12 place-items-center rounded-2xl bg-accent text-white shadow-lg shadow-[rgba(42,120,214,0.3)] hover:brightness-110 lg:bottom-6 lg:right-6">
         <Icon name="plus" size={24} strokeWidth={2.25} />
       </button>
     </div>

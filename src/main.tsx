@@ -8,6 +8,7 @@ import { Login } from './pages/Login'
 import { Beranda } from './pages/beranda/Beranda'
 import { More, Placeholder } from './pages/Placeholder'
 import { Undangan } from './pages/undangan/Undangan'
+import { Tabungan } from './pages/tabungan/Tabungan'
 import { Timeline } from './pages/timeline/Timeline'
 import { VendorList } from './pages/vendor/VendorList'
 import { VendorPage } from './pages/vendor/VendorPage'
@@ -35,7 +36,8 @@ function App() {
         <Route path="/vendor/:id" element={<VendorPage />} />
         <Route path="/lainnya" element={<More />} />
         <Route path="/undangan" element={<Undangan />} />
-        {['/budget', '/tabungan', '/kontak', '/pengingat', '/pengaturan'].map((p) => (
+        <Route path="/tabungan" element={<Tabungan />} />
+        {['/budget', '/kontak', '/pengingat', '/pengaturan'].map((p) => (
           <Route key={p} path={p} element={<Placeholder path={p} />} />
         ))}
       </Routes>

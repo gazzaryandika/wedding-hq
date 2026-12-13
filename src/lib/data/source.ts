@@ -11,8 +11,8 @@ const ANON = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
 export const mode: Mode = URL && ANON ? 'supabase' : import.meta.env.DEV ? 'local' : 'unconfigured'
 
 /** Tables the app writes to from Timeline and Beranda. More join as their pages are built. */
-export type WritableTable = 'tasks' | 'milestones' | 'reminders' | 'workstreams' | 'vendors' | 'vendor_packages' | 'contacts' | 'budget_lines' | 'vendor_payments' | 'expenses' | 'attachments' | 'guests' | 'guest_groups'
-const WRITABLE: WritableTable[] = ['tasks', 'milestones', 'reminders', 'workstreams', 'vendors', 'vendor_packages', 'contacts', 'budget_lines', 'vendor_payments', 'expenses', 'attachments', 'guests', 'guest_groups']
+export type WritableTable = 'tasks' | 'milestones' | 'reminders' | 'workstreams' | 'vendors' | 'vendor_packages' | 'contacts' | 'budget_lines' | 'vendor_payments' | 'expenses' | 'attachments' | 'guests' | 'guest_groups' | 'savings_deposits' | 'savings_goals'
+const WRITABLE: WritableTable[] = ['tasks', 'milestones', 'reminders', 'workstreams', 'vendors', 'vendor_packages', 'contacts', 'budget_lines', 'vendor_payments', 'expenses', 'attachments', 'guests', 'guest_groups', 'savings_deposits', 'savings_goals']
 
 /** Private bucket for uploads (supabase/migrations/0002_files.sql). Never public, never in the repo. */
 export const FILE_BUCKET = 'files'
